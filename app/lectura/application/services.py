@@ -1,6 +1,6 @@
 import io
 
-from app.aulas.application.ports import EstudianteLookupPort
+from app.aulas.application.ports import AulaLookupPort, EstudianteLookupPort
 from app.lectura.application.commands import AnalyzeReadingCommand, GeneratePracticeTextCommand
 from app.lectura.application.ports import GemmaTranscriptionClient, TextGenerationClient
 from app.lectura.application.queries import GetTextsQuery, GetTextByIdQuery, GetHistorialQuery
@@ -9,7 +9,7 @@ from app.lectura.domain.models import Texto, Lectura
 from app.lectura.infrastructure.repositories import SqlAlchemyTextoRepository, SqlAlchemyLecturaRepository
 from app.shared.config import settings
 from app.shared.errors import (
-    invalid_request, text_required, text_not_found,
+    invalid_request, text_required, text_not_found, aula_not_found,
     unsupported_audio_format, audio_unreadable,
     audio_too_short, audio_too_long, empty_transcription,
 )
@@ -181,8 +181,11 @@ class TextQueryService:
 
 
 class HistorialQueryService:
-    def __init__(self, lecturas: SqlAlchemyLecturaRepository):
+    def __init__(self, lecturas: SqlAlchemyLecturaRepository, aulas: AulaLookupPort):
         self.lecturas = lecturas
+        self.aulas = aulas
 
     def obtener(self, query: GetHistorialQuery) -> list[Lectura]:
+        if not self.aulas.existe(query.aula_id):
+            raise aula_not_found(query.aula_id)
         return self.lecturas.historial_por_alias(query.aula_id, query.alias)

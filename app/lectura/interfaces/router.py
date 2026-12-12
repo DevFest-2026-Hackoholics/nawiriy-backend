@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, Depends, UploadFile, Form
 from sqlalchemy.orm import Session
 
-from app.aulas.infrastructure.repositories import SqlAlchemyEstudianteLookup
+from app.aulas.infrastructure.repositories import SqlAlchemyAulaLookup, SqlAlchemyEstudianteLookup
 from app.lectura.application.commands import AnalyzeReadingCommand, GeneratePracticeTextCommand
 from app.lectura.application.queries import GetTextsQuery, GetTextByIdQuery, GetHistorialQuery
 from app.lectura.application.services import (
@@ -100,7 +100,7 @@ def generar_texto_practica(payload: PracticeTextIn):
 
 @router.get("/aulas/{aula_id}/estudiantes/{alias}/historial", response_model=HistorialOut)
 def historial_estudiante(aula_id: str, alias: str, db: Session = Depends(get_db)):
-    service = HistorialQueryService(SqlAlchemyLecturaRepository(db))
+    service = HistorialQueryService(SqlAlchemyLecturaRepository(db), SqlAlchemyAulaLookup(db))
     lecturas = service.obtener(GetHistorialQuery(aula_id=aula_id, alias=alias))
     return HistorialOut(
         request_id=str(uuid.uuid4()),
