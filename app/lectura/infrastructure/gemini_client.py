@@ -4,7 +4,7 @@ from app.lectura.application.ports import TextGenerationClient, TextoGeneradoRes
 from app.shared.config import settings
 from app.shared.errors import model_not_ready
 
-MODEL_ID = "gemini-2.0-flash"
+MODEL_ID = "gemini-3.8-flash"
 
 
 class GeminiTextGenerationClient(TextGenerationClient):

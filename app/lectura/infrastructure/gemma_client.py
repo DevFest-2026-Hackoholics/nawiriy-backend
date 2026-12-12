@@ -6,15 +6,15 @@ from app.shared.errors import model_busy, model_not_ready
 
 
 class HttpGemmaTranscriptionClient(GemmaTranscriptionClient):
-    """Llama al endpoint /transcribir del servicio de Gemma en Kaggle (vía ngrok)."""
+    """Llama al endpoint /transcribe del servicio de Gemma en Kaggle (vía ngrok)."""
 
     def transcribir(self, audio_bytes: bytes, texto_esperado: str) -> TranscripcionResultado:
         try:
             with httpx.Client(timeout=90) as client:
                 resp = client.post(
-                    f"{settings.gemma_service_url}/transcribir",
-                    files={"audio": ("audio.wav", audio_bytes, "application/octet-stream")},
-                    data={"texto_esperado": texto_esperado},
+                    f"{settings.gemma_service_url}/transcribe",
+                    files={"file": ("audio.wav", audio_bytes, "application/octet-stream")},
+                    data={"reference_text": texto_esperado},
                     headers={"ngrok-skip-browser-warning": "true"},
                 )
         except httpx.RequestError as exc:
@@ -28,6 +28,6 @@ class HttpGemmaTranscriptionClient(GemmaTranscriptionClient):
 
         data = resp.json()
         return TranscripcionResultado(
-            transcripcion=data.get("transcripcion", ""),
-            model_id=data.get("model_id", settings.gemma_model_id),
+            transcripcion=data.get("transcript", ""),
+            model_id=data.get("model", settings.gemma_model_id),
         )
