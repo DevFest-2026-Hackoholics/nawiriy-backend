@@ -1,8 +1,17 @@
+import asyncio
+
 import httpx
 
 from app.lectura.application.ports import GemmaTranscriptionClient, TranscripcionResultado
 from app.shared.config import settings
 from app.shared.errors import model_busy, model_not_ready
+
+# Kaggle solo tiene un GPU: el backend central nunca debe mandarle dos
+# transcripciones a la vez. El objeto vive aca, junto al recurso que protege,
+# pero el acquire/release debe correr en la coroutine async del router
+# (nunca dentro de este cliente ni de los servicios, que corren en un hilo
+# del threadpool sin event loop propio).
+gemma_lock = asyncio.Lock()
 
 
 class HttpGemmaTranscriptionClient(GemmaTranscriptionClient):

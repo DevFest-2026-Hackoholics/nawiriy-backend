@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.aulas.interfaces.router import router as aulas_router
+from app.lectura.infrastructure.gemma_client import gemma_lock
 from app.lectura.interfaces.router import router as lectura_router
 from app.shared.config import settings
 from app.shared.database import Base, engine
@@ -32,7 +33,7 @@ app.include_router(lectura_router, prefix="/api/v1")
 @app.get("/api/v1/health")
 def health():
     model_loaded = True
-    busy = False
+    busy = gemma_lock.locked()
     try:
         resp = httpx.get(f"{settings.gemma_service_url}/", timeout=5)
         data = resp.json()

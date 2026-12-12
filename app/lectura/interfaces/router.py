@@ -12,14 +12,14 @@ from app.lectura.application.services import (
     TextQueryService, HistorialQueryService,
 )
 from app.lectura.infrastructure.gemini_client import GeminiTextGenerationClient
-from app.lectura.infrastructure.gemma_client import HttpGemmaTranscriptionClient
+from app.lectura.infrastructure.gemma_client import HttpGemmaTranscriptionClient, gemma_lock
 from app.lectura.infrastructure.repositories import SqlAlchemyTextoRepository, SqlAlchemyLecturaRepository
 from app.lectura.interfaces.schemas import (
     TextsList, TextSummary, TextDetail, ReadingAnalyzeOut, PracticeTextIn, PracticeTextOut,
     HistorialOut, LecturaHistorialOut,
 )
 from app.shared.database import get_db
-from app.shared.errors import text_required
+from app.shared.errors import text_required, model_busy
 from app.shared.ws_manager import manager
 
 router = APIRouter(tags=["lectura"])
@@ -55,30 +55,40 @@ async def analizar_lectura(
     if not text_id and not reference_text:
         raise text_required()
 
-    audio_bytes = await audio.read()
+    # Kaggle solo tiene un GPU: si ya hay un analisis en curso, rechazamos esta
+    # peticion de inmediato (sin leer el audio ni tocar nada mas) en vez de
+    # dejarla esperando. El acquire/release del lock vive aqui, en la coroutine
+    # async del router -- nunca dentro de service.analizar(), que corre en un
+    # hilo del threadpool sin event loop propio.
+    if gemma_lock.locked():
+        raise model_busy()
 
-    service = ReadingAnalysisCommandService(
-        textos=SqlAlchemyTextoRepository(db),
-        lecturas=SqlAlchemyLecturaRepository(db),
-        transcription_client=HttpGemmaTranscriptionClient(),
-        estudiante_lookup=SqlAlchemyEstudianteLookup(db),
-    )
-    # service.analizar hace una llamada HTTP sincrona (bloqueante) al servicio de
-    # Gemma que puede tardar hasta decenas de segundos. Corriendola directo en una
-    # ruta async def congelaria el event loop entero (health, websockets, otras
-    # peticiones) durante todo ese tiempo, asi que se delega a un hilo aparte.
-    resultado = await run_in_threadpool(
-        service.analizar,
-        AnalyzeReadingCommand(
-            audio_bytes=audio_bytes,
-            audio_filename=audio.filename or "audio.wav",
-            text_id=text_id,
-            reference_text=reference_text,
-            student_alias=student_alias,
-            grade=grade,
-            aula_id=aula_id,
-        ),
-    )
+    async with gemma_lock:
+        audio_bytes = await audio.read()
+
+        service = ReadingAnalysisCommandService(
+            textos=SqlAlchemyTextoRepository(db),
+            lecturas=SqlAlchemyLecturaRepository(db),
+            transcription_client=HttpGemmaTranscriptionClient(),
+            estudiante_lookup=SqlAlchemyEstudianteLookup(db),
+        )
+        # service.analizar hace una llamada HTTP sincrona (bloqueante) al servicio
+        # de Gemma que puede tardar hasta decenas de segundos. Corriendola directo
+        # en una ruta async def congelaria el event loop entero (health,
+        # websockets, otras peticiones) durante todo ese tiempo, asi que se
+        # delega a un hilo aparte.
+        resultado = await run_in_threadpool(
+            service.analizar,
+            AnalyzeReadingCommand(
+                audio_bytes=audio_bytes,
+                audio_filename=audio.filename or "audio.wav",
+                text_id=text_id,
+                reference_text=reference_text,
+                student_alias=student_alias,
+                grade=grade,
+                aula_id=aula_id,
+            ),
+        )
 
     lectura = resultado["lectura"]
 
