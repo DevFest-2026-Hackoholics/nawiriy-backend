@@ -1,0 +1,14 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: leeconmigo
+      POSTGRES_PASSWORD: leeconmigo
+      POSTGRES_DB: leeconmigo
+    ports:
+      - "5433:5432"
+    volumes:
+      - leeconmigo_db_data:/var/lib/postgresql/data
+
+volumes:
+  leeconmigo_db_data:
