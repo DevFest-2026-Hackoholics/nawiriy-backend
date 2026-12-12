@@ -1,6 +1,7 @@
 import uuid
 
 from fastapi import APIRouter, Depends, UploadFile, Form, WebSocket, WebSocketDisconnect
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.aulas.infrastructure.repositories import SqlAlchemyAulaLookup, SqlAlchemyEstudianteLookup
@@ -62,15 +63,22 @@ async def analizar_lectura(
         transcription_client=HttpGemmaTranscriptionClient(),
         estudiante_lookup=SqlAlchemyEstudianteLookup(db),
     )
-    resultado = service.analizar(AnalyzeReadingCommand(
-        audio_bytes=audio_bytes,
-        audio_filename=audio.filename or "audio.wav",
-        text_id=text_id,
-        reference_text=reference_text,
-        student_alias=student_alias,
-        grade=grade,
-        aula_id=aula_id,
-    ))
+    # service.analizar hace una llamada HTTP sincrona (bloqueante) al servicio de
+    # Gemma que puede tardar hasta decenas de segundos. Corriendola directo en una
+    # ruta async def congelaria el event loop entero (health, websockets, otras
+    # peticiones) durante todo ese tiempo, asi que se delega a un hilo aparte.
+    resultado = await run_in_threadpool(
+        service.analizar,
+        AnalyzeReadingCommand(
+            audio_bytes=audio_bytes,
+            audio_filename=audio.filename or "audio.wav",
+            text_id=text_id,
+            reference_text=reference_text,
+            student_alias=student_alias,
+            grade=grade,
+            aula_id=aula_id,
+        ),
+    )
 
     lectura = resultado["lectura"]
 
