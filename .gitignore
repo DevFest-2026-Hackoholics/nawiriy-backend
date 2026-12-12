@@ -2,3 +2,5 @@ nawiry-CLAUDE.md
 .env
 *.db
 scripts/audio/
+__pycache__/
+*.pyc
