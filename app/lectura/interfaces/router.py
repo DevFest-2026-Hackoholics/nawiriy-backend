@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Depends, UploadFile, Form
+from fastapi import APIRouter, Depends, UploadFile, Form, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 
 from app.aulas.infrastructure.repositories import SqlAlchemyAulaLookup, SqlAlchemyEstudianteLookup
@@ -19,6 +19,7 @@ from app.lectura.interfaces.schemas import (
 )
 from app.shared.database import get_db
 from app.shared.errors import text_required
+from app.shared.ws_manager import manager
 
 router = APIRouter(tags=["lectura"])
 
@@ -72,6 +73,20 @@ async def analizar_lectura(
     ))
 
     lectura = resultado["lectura"]
+
+    if resultado["saved_to_history"] and aula_id and student_alias:
+        await manager.emitir(aula_id, student_alias, {
+            "type": "nueva_lectura",
+            "lectura": {
+                "fecha": lectura.creado_en.isoformat() if lectura.creado_en else None,
+                "text_id": lectura.texto_id,
+                "wcpm": lectura.wcpm,
+                "accuracy_pct": lectura.accuracy_pct,
+                "substitutions": lectura.substitutions,
+                "omissions": lectura.omissions,
+            },
+        })
+
     return ReadingAnalyzeOut(
         request_id=str(uuid.uuid4()),
         created_at=lectura.creado_en,
@@ -114,3 +129,39 @@ def historial_estudiante(aula_id: str, alias: str, db: Session = Depends(get_db)
             for l in lecturas
         ],
     )
+
+
+@router.websocket("/aulas/{aula_id}/estudiantes/{alias}/ws")
+async def historial_tiempo_real(
+    websocket: WebSocket, aula_id: str, alias: str, db: Session = Depends(get_db),
+):
+    """Canal en vivo para el panel del docente.
+
+    Al conectarse, envía el historial actual como snapshot inicial
+    (type="historial_inicial"). Luego, cada vez que se guarda una lectura
+    nueva para este mismo aula_id/alias, este canal recibe un evento
+    type="nueva_lectura" sin necesidad de volver a pedir nada.
+    """
+    await manager.conectar(aula_id, alias, websocket)
+    try:
+        service = HistorialQueryService(SqlAlchemyLecturaRepository(db), SqlAlchemyAulaLookup(db))
+        lecturas = service.obtener(GetHistorialQuery(aula_id=aula_id, alias=alias))
+        await websocket.send_json({
+            "type": "historial_inicial",
+            "lecturas": [
+                {
+                    "fecha": l.creado_en.isoformat() if l.creado_en else None,
+                    "text_id": l.texto_id,
+                    "wcpm": l.wcpm,
+                    "accuracy_pct": l.accuracy_pct,
+                    "substitutions": l.substitutions,
+                    "omissions": l.omissions,
+                }
+                for l in lecturas
+            ],
+        })
+
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        manager.desconectar(aula_id, alias, websocket)
